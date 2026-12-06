@@ -1,0 +1,22 @@
+v 3
+d hubdist: road distance and drive time from every ZCTA or ZIP code to the nearest hub facility
+d
+d Finds the nearest hub facility for every ZCTA or 5-digit ZIP code, from a
+d ZCTA-to-ZCTA drive-time matrix read in chunks. Hubs are a list you supply or
+d the top share(s) of a ranked list. Returns the hub's characteristics, the
+d nearest facility of any kind and the differential distance, and results by
+d ZIP with rurality (RUCA) and area deprivation (ADI, SDI) attached;
+d hospital hubs given by CCN get their AHA FY2023 characteristics.
+d hubdist_setup installs the Hu et al. (2020) national drive-time matrix and
+d the ZIP area and hospital files once, so hubdist, hubs(myfile) works with no other inputs.
+d
+d Author: Brook I. Martin
+d Source: https://github.com/BrookMartin/hubdist
+d Distribution-Date: 20261205
+d License: MIT (code); data keep their own terms
+d
+f hubdist.ado
+f hubdist.sthlp
+f hubdist_setup.ado
+f hubdist_setup.sthlp
+f _hubdist_datadir.ado

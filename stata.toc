@@ -1,0 +1,4 @@
+v 3
+d hubdist: distance and drive time to the nearest hub facility
+d Brook I. Martin, https://github.com/BrookMartin/hubdist
+p hubdist Road distance and drive time from every ZCTA or ZIP code to the nearest hub facility
