@@ -7,16 +7,30 @@
 version 16
 clear all
 set more off
-* Needs: hubdist installed from GitHub, and the hospital file built by prep/aha_hospital_prep.do
+* Needs hubdist and its data, installed from GitHub:
 *   net install hubdist, from("https://raw.githubusercontent.com/BrookMartin/hubdist/main/") replace
-* The Colorado extract of the matrix is read directly from the repository.
-global DATA "C:/path/to/hubdist_data"             // your data folder (see README)
+*   hubdist_setup
+* Then it runs as it stands, also straight from GitHub:
+*   do "https://raw.githubusercontent.com/BrookMartin/hubdist/main/test/hubdist_test_CO.do"
+* The Colorado extract of the matrix is read from the repository; hospitals, ZCTA
+* coordinates and ZIP codes from the installed data. To test your own rebuilt files
+* instead, set DATA to the folder with raw/ and derived/ (see README).
+global DATA ""
 cd "`c(tmpdir)'"                                   // test outputs (.dta) go to Stata's temporary folder
 which hubdist
+_hubdist_datadir
+global INST "`r(dir)'"
 
 global ODCSV   "https://raw.githubusercontent.com/BrookMartin/hubdist/main/test/od_sample_CO.csv"
-global HOSP    "$DATA/derived/hospitals_aha2023.dta"   // built by prep/aha_hospital_prep.do
-global ZIPFILE "$DATA/raw/uszips.csv"
+if "$DATA" == "" {
+    global HOSP    "$INST/hospitals_aha2023.dta"     // installed by hubdist_setup
+    global ZIPFILE ""
+    confirm file "$HOSP"
+}
+else {
+    global HOSP    "$DATA/derived/hospitals_aha2023.dta"
+    global ZIPFILE "$DATA/raw/uszips.csv"
+}
 
 * ---- inputs ---------------------------------------------------------------------------
 import delimited using "$ODCSV", clear
@@ -62,11 +76,14 @@ keep if genmedsurg == 1
 keep ccn hzcta_m
 save any_CO.dta, replace
 
-import delimited using "$ZIPFILE", varnames(1) stringcols(1 7) clear
-keep if zcta == "TRUE"
-gen long zcta5 = real(zip)                 // "zcta" is already the TRUE/FALSE flag
-keep zcta5 lat lng
-rename (zcta5 lng) (zcta lon)
+if "$ZIPFILE" == "" use zcta lat lon using "$INST/zcta_coords.dta", clear
+else {
+    import delimited using "$ZIPFILE", varnames(1) stringcols(1 7) clear
+    keep if zcta == "TRUE"
+    gen long zcta5 = real(zip)                 // "zcta" is already the TRUE/FALSE flag
+    keep zcta5 lat lng
+    rename (zcta5 lng) (zcta lon)
+}
 save zcta_coords.dta, replace
 
 * ---- run: small chunks (exercises the chunked reading) ----------------------------------
@@ -203,12 +220,21 @@ use t9.dta, clear
 describe hub20_*, simple                                // every co_all.dta variable, for each share
 
 * ---- check 13: results by ZIP code ---------------------------------------------------------
-import delimited using "$ZIPFILE", varnames(1) stringcols(1 7 8) clear
-keep if state_id == "CO"
-gen long zcta_n = real(cond(zcta == "TRUE", zip, parent_zcta))
-rename zip zip5
-keep zip5 zcta_n population
-rename zcta_n zcta
+if "$ZIPFILE" == "" {
+    use zip5 zcta st ruca1 using "$INST/area_zip.dta", clear
+    keep if st == "CO"
+    drop st
+    local zcov ruca1
+}
+else {
+    import delimited using "$ZIPFILE", varnames(1) stringcols(1 7 8) clear
+    keep if state_id == "CO"
+    gen long zcta_n = real(cond(zcta == "TRUE", zip, parent_zcta))
+    rename zip zip5
+    keep zip5 zcta_n population
+    rename zcta_n zcta
+    local zcov population
+}
 save zips_CO.dta, replace
 hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) zips(zips_CO.dta) coords(zcta_coords.dta) ///
     saving(t13.dta, replace)
@@ -220,7 +246,7 @@ rename hub_dist zip_dist
 merge m:1 ozcta using test_small.dta, keep(match) keepusing(hub_dist) nogen
 assert reldif(zip_dist, hub_dist) < 1e-9
 use t13.dta, clear
-confirm variable population                             // ZIP-level covariates carried through
+confirm variable `zcov'                                 // ZIP-level covariates carried through
 capture noisily list zip5 zcta ozcta zcta_snap_mi if zcta_src == 2, clean noobs
 di as res "check 13 passed: results by ZIP code, with the ZIP file's variables"
 
