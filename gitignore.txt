@@ -1,0 +1,19 @@
+# hubdist distributes code only. Never commit data:
+*.dta
+*.xlsx
+*.xls
+*.csv
+!test/od_sample_CO.csv
+data/
+raw/
+derived/
+
+# Stata logs and scratch
+*.smcl
+*.log
+*.tmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+~$*
