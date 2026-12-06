@@ -1,4 +1,4 @@
-*! hubdist_setup 1.1.0  05dec2026  Brook I. Martin
+*! hubdist_setup 1.1.1  05dec2026  Brook I. Martin
 *! https://github.com/BrookMartin/hubdist
 *! Downloads the data hubdist uses by default (run once):
 *!   hubdist_matrix_1.dta, hubdist_matrix_2.dta  Hu et al. (2020) drive-time matrix
@@ -83,8 +83,9 @@ program define hubdist_setup, rclass
                 capture mkdir `"`into'"'
             }
             quietly cd `"`into'"'
-            capture noisily unzipfile `"`dir'/`f'"', replace
+            capture quietly unzipfile `"`dir'/`f'"', replace
             local rc = _rc
+            if `rc' di as err _n "could not unzip `f' (error `rc')"
             quietly cd `"`home'"'
             if `rc' exit `rc'
             if `copied' erase `"`dir'/`f'"'
@@ -103,7 +104,7 @@ program define hubdist_setup, rclass
 
     * ---- remember a folder other than the default ---------------------------------------------
     tempname fh
-    file open `fh' using `"`c(sysdir_personal)'hubdist_datadir.txt"', write text replace
+    quietly file open `fh' using `"`c(sysdir_personal)'hubdist_datadir.txt"', write text replace
     file write `fh' `"`dir'"' _n
     file close `fh'
     return local dir `"`dir'"'
