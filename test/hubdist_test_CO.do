@@ -322,7 +322,7 @@ confirm variable elev_ft hub_elev_ft hub_elev_src any_elev_ft any_elev_src
 * origin: its ZCTA centroid's elevation; missing only where coords() lacks the ZCTA
 * (a few matrix ZCTAs are not in the current ZCTA list, as in check 3)
 preserve
-    use zcta coords_elev.dta, clear
+    use zcta using coords_elev.dta, clear
     rename zcta ozcta
     gen byte _inco = 1
     tempfile inco
