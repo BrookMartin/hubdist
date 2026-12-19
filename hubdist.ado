@@ -1,4 +1,4 @@
-*! hubdist 0.5.0  05dec2026  Brook I. Martin
+*! hubdist 0.6.0  19dec2026  Brook I. Martin
 *! https://github.com/BrookMartin/hubdist
 *! Distance and drive time from every origin ZCTA to the nearest hub facility,
 *! from a ZCTA-to-ZCTA drive-time matrix (e.g. Hu et al. 2020). Hubs are a list
@@ -10,8 +10,9 @@
 *
 *  Installed data (hubdist_setup, run once) are the defaults:
 *    matrix      Hu et al. (2020), when using is omitted
-*    coords()    ZCTA centroids
-*    zips()      area file by 5-digit ZIP (RUCA, ADI, SDI, census division):
+*    coords()    ZCTA centroids, with their elevation (elev_ft)
+*    zips()      area file by 5-digit ZIP (RUCA, ADI, SDI, ACS income, poverty,
+*                education and uninsured, elevation, census division):
 *                results are by ZIP unless nozips is given
 *    hospital    AHA 2023 hospital file: its characteristics are attached to every
 *                facility in hubs() and anyhosp() whose ID is a CCN (nohospchars to
@@ -58,6 +59,12 @@
 *                    floored at maxtime() and at the origin's longest matrix pair
 *    coords(file) czcta() clat() clon()   ZCTA coordinates for beyond(line) and
 *                                         for zips() snapping [zcta lat lon]
+*    celev(name)     elevation variable [elev_ft]. Nearest hub (S_elev_ft): the
+*                    facility's own elevation where hubs()/anyhosp() has it (the
+*                    installed hospital file does, at each hospital's location),
+*                    else its ZCTA centroid's from coords(); S_elev_src says which.
+*                    Origin (elev_ft): the ZIP's ZCTA centroid from zips() (the
+*                    installed area file), else the matrix ZCTA's from coords()
 *    zips(file)      ZIP-to-ZCTA crosswalk, with any ZIP-level covariates
 *                    (e.g. area_zip.dta): results are returned one row per ZIP,
 *                    ready to merge to patients by 5-digit ZIP, with every other
@@ -75,6 +82,8 @@
 *    S_dist S_time S_id S_zcta S_src   (src: 1 matrix, 2 straight-line, 3 none)
 *    S_<var> for every other variable in hubs() (e.g. teaching status, bed size):
 *    the characteristics of the nearest hub, attached automatically
+*    S_elev_ft S_elev_src and elev_ft: elevation of the nearest hub (its location,
+*    or its ZCTA centroid) and of the origin (ZCTA centroid)
 *    with anyhosp(): any_* and diff_S_dist diff_S_time (diff_dist, diff_time
 *    when there is a single hub set)
 *------------------------------------------------------------------------------
@@ -84,13 +93,13 @@ program define hubdist, rclass
     syntax [using/], HUBs(string) [HUBID(name) HUBZcta(name) HUBZip(name) NOZips DATAdir(string) HOSPfile(string) NOHOSPchars HUBIF(string) RESTRict(string) ANYIF(string) RANK(name) ///
         TOP(numlist >0 <=1) LOWbetter WITHin(name) PREfix(name) ANYhosp(string) ///
         ORIGin(name) DEST(name) TIME(name) DIST(name) BY(string) BEYond(string) ///
-        COORDs(string) CZcta(name) CLat(name) CLon(name) CHUNK(integer 10000000) ///
+        COORDs(string) CZcta(name) CLat(name) CLon(name) CELev(name) CHUNK(integer 10000000) ///
         MAXTime(real 360) ZIPs(string) ZIPVar(name) ZIPZcta(name) MAXSnap(real 10) ///
         SAVing(string)]
 
     foreach o in hubid:ccn hubzcta:hzcta_m origin:ozcta dest:dzcta time:esttime ///
                  dist:estdist by:dist beyond:drop czcta:zcta clat:lat clon:lon prefix:hub ///
-                 zipvar:zip5 zipzcta:zcta hubzip:zip5 {
+                 zipvar:zip5 zipzcta:zcta hubzip:zip5 celev:elev_ft {
         gettoken nm df : o, parse(":")
         local df = substr("`df'", 2, .)
         if "``nm''" == "" local `nm' `df'
@@ -156,7 +165,7 @@ program define hubdist, rclass
     if "`zips'"    != "" confirm file "`zips'"
     local key = cond("`by'" == "time", "_t", "_d")
 
-    tempfile base dt orgs oc cf
+    tempfile base dt orgs oc cf ec fe
     * ==== 1. facilities, and the hub set(s) each belongs to ===============================
     use "`hubs'", clear
     confirm variable `hubid'
@@ -173,7 +182,8 @@ program define hubdist, rclass
     }
     * every other variable of hubs() is a characteristic of the facility
     unab allv : *
-    local excl `hubid' `hubzcta'          // the rank score is kept as a characteristic
+    local excl `hubid' `hubzcta' `celev'  // the rank score is kept as a characteristic;
+                                          // elevation is handled in step 4
     local chars : list allv - excl
     if "`chars'" != "" {
         preserve
@@ -204,7 +214,10 @@ program define hubdist, rclass
             local sets `sets' `nm'
         }
     }
-    keep `hubid' `hubzcta' `rank' _in_*
+    local felv ""
+    capture confirm numeric variable `celev'
+    if !_rc local felv `celev'
+    keep `hubid' `hubzcta' `rank' _in_* `felv'
     local allsets `sets'
     if "`anyhosp'" != "" {
         gen byte _in_any = 0
@@ -221,7 +234,10 @@ program define hubdist, rclass
                 di as txt "facilities excluded by anyif(): " r(N)
                 quietly keep if `anyif'
             }
-            keep `hubid' `hubzcta'
+            local afelv ""
+            capture confirm numeric variable `celev'
+            if !_rc local afelv `celev'
+            keep `hubid' `hubzcta' `afelv'
             quietly drop if missing(`hubzcta')
             gen byte _in_any = 1
             tempfile ah
@@ -234,7 +250,18 @@ program define hubdist, rclass
         local allsets `sets' any
     }
     rename (`hubid' `hubzcta') (_id _dz)
+    * the facilities' own elevations (e.g. at each hospital's location), where given
+    capture confirm variable `celev'
+    if !_rc rename `celev' _fel
+    else    gen double _fel = .
     quietly save "`base'"
+    preserve
+        keep _id _fel
+        quietly drop if missing(_fel)
+        quietly duplicates drop _id, force
+        local nfel = _N
+        quietly save "`fe'"
+    restore
 
     * one row per destination ZCTA; for each set, the facility it stands for
     * (highest-ranked in a ranked set, else the lowest ID)
@@ -407,6 +434,53 @@ program define hubdist, rclass
             quietly merge m:1 `s'_id using "`cfs'", keep(master match) nogen
         }
     }
+    * elevation of the nearest hub: the facility's own (its location) where hubs() or
+    * anyhosp() gave one, else its ZCTA centroid's from coords()
+    local haselev 0
+    if "`coords'" != "" {
+        capture quietly describe `celev' using "`coords'"
+        if !_rc {
+            local haselev 1
+            preserve
+                use `czcta' `celev' using "`coords'", clear
+                rename (`czcta' `celev') (_ez _elev)
+                quietly drop if missing(_ez)
+                quietly duplicates drop _ez, force
+                quietly save "`ec'"
+            restore
+        }
+        else {
+            di as txt "no `celev' in coords(): ZCTA-centroid elevations not attached"
+            if `"`coords'"' == `"`dd'/zcta_coords.dta"' di as txt "  (installed data from before hubdist 0.6: {cmd:hubdist_setup, replace} adds them)"
+        }
+    }
+    if `haselev' | `nfel' {
+        label define hdelsrc 1 "Facility location" 2 "ZCTA centroid", replace
+        foreach s of local allsets {
+            local nv = substr("`s'_`celev'", 1, 32)
+            local ns = substr("`s'_elev_src", 1, 32)
+            local w  = cond("`s'" == "any", "facility of any kind", "hub (`s')")
+            tempfile fes
+            preserve
+                use "`fe'", clear
+                rename _id `s'_id
+                quietly save "`fes'"
+            restore
+            quietly merge m:1 `s'_id using "`fes'", keep(master match) nogen
+            gen byte `ns' = 1 if !missing(_fel)
+            if `haselev' {
+                gen long _ez = `s'_zcta
+                quietly merge m:1 _ez using "`ec'", keep(master match) keepusing(_elev) nogen
+                quietly replace `ns' = 2 if missing(_fel) & !missing(_elev)
+                quietly replace _fel = _elev if missing(_fel)
+                drop _ez _elev
+            }
+            rename _fel `nv'
+            label variable `nv' "Elevation of nearest `w' (`celev')"
+            label variable `ns' "Where the elevation of nearest `w' was taken"
+            label values `ns' hdelsrc
+        }
+    }
     rename _oz `origin'
     label variable `origin' "Origin ZCTA"
     order `origin'
@@ -479,6 +553,19 @@ program define hubdist, rclass
         return scalar N_zips = _N
         return scalar N_zips_snapped = `z2'
         return scalar N_zips_none = `z3'
+    }
+
+    * elevation of the origin: the ZIP's own from zips() if it has one, else the
+    * centroid of the matrix ZCTA used for the origin
+    if `haselev' {
+        capture confirm variable `celev'
+        if _rc {
+            gen long _ez = `origin'
+            quietly merge m:1 _ez using "`ec'", keep(master match) keepusing(_elev) nogen
+            drop _ez
+            rename _elev `celev'
+            label variable `celev' "Elevation of the origin's matrix ZCTA centroid (`celev')"
+        }
     }
 
     quietly count

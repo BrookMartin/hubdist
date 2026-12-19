@@ -1,8 +1,8 @@
-*! hubdist_setup 1.1.1  05dec2026  Brook I. Martin
+*! hubdist_setup 1.2.0  19dec2026  Brook I. Martin
 *! https://github.com/BrookMartin/hubdist
 *! Downloads the data hubdist uses by default (run once):
 *!   hubdist_matrix_1.dta, hubdist_matrix_2.dta  Hu et al. (2020) drive-time matrix
-*!   zcta_coords.dta  area_zip.dta  adi_zip.dta    ZCTA centroids; area file by ZIP
+*!   zcta_coords.dta  area_zip.dta  adi_zip.dta    ZCTA centroids and elevation; area file by ZIP
 *!   hospitals_aha2023.dta                         AHA FY2023 hospitals, by CCN
 *!   raw/ (with option raw)                        the source files
 *
@@ -23,7 +23,7 @@ program define hubdist_setup, rclass
     }
     if `"`hufile'"' != "" local source figshare
 
-    if "`tag'" == "" local tag "data-v1"
+    if "`tag'" == "" local tag "data-v2"
     local rel "https://github.com/BrookMartin/hubdist/releases/tag/`tag'"
     if `"`from'"' == "" local from "https://github.com/BrookMartin/hubdist/releases/download/`tag'"
     if inlist(substr(`"`from'"', -1, 1), "/", char(92)) local from = substr(`"`from'"', 1, strlen(`"`from'"') - 1)

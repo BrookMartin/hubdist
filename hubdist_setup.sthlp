@@ -55,7 +55,7 @@ network blocks the download, fetch the files by hand from the release page, put 
 one folder and give that folder here.
 
 {phang}
-{opt tag(name)} is the release to download; default {cmd:data-v1}.
+{opt tag(name)} is the release to download; default {cmd:data-v2}.
 
 {phang}
 {opt raw} also downloads the source files, into {cmd:raw/}, for rebuilding the area files
