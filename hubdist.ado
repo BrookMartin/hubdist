@@ -258,7 +258,7 @@ program define hubdist, rclass
     preserve
         keep _id _fel
         quietly drop if missing(_fel)
-        quietly duplicates drop _id, force
+        if _N quietly duplicates drop _id, force           // none: e.g. facilities given by ZIP
         local nfel = _N
         quietly save "`fe'"
     restore
@@ -460,13 +460,16 @@ program define hubdist, rclass
             local nv = substr("`s'_`celev'", 1, 32)
             local ns = substr("`s'_elev_src", 1, 32)
             local w  = cond("`s'" == "any", "facility of any kind", "hub (`s')")
-            tempfile fes
-            preserve
-                use "`fe'", clear
-                rename _id `s'_id
-                quietly save "`fes'"
-            restore
-            quietly merge m:1 `s'_id using "`fes'", keep(master match) nogen
+            if `nfel' {
+                tempfile fes
+                preserve
+                    use "`fe'", clear
+                    rename _id `s'_id
+                    quietly save "`fes'"
+                restore
+                quietly merge m:1 `s'_id using "`fes'", keep(master match) nogen
+            }
+            else gen double _fel = .
             gen byte `ns' = 1 if !missing(_fel)
             if `haselev' {
                 gen long _ez = `s'_zcta
