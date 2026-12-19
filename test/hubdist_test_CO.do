@@ -1,5 +1,5 @@
 *==============================================================================
-* hubdist_test_CO.do -- tests hubdist.ado on the Colorado extract of the matrix
+* hubdist_test_CO.do -- tests hubdist.ado on the Colorado extract of the matrix (18 checks)
 *   Hubs (stand-ins): Colorado hospitals that are AAMC members or Level I trauma
 *   centres. "Any hospital": Colorado general medical and surgical hospitals.
 *   Every check ends in assert: the do-file stops at the first failure.
@@ -303,5 +303,78 @@ if !_rc {
     di as res "check 16 passed: CCNs alone give the same distances, with hospital characteristics"
 }
 else di as txt "check 16 skipped: run hubdist_setup to test the installed hospital file"
+
+* ---- check 17: elevations of the origin (ZCTA centroid) and of the hub (its own location) -----
+*   synthetic elevations, so the check needs no new data: ZCTA centroids get the ZCTA
+*   number mod 9973; half of the hubs get their own value, 50000 + row
+use zcta_coords.dta, clear
+keep zcta lat lon
+gen long elev_ft = mod(zcta, 9973)
+save coords_elev.dta, replace
+use hubs_CO.dta, clear
+capture drop elev_ft
+gen long elev_ft = 50000 + _n if mod(_n, 2) == 0
+save hubs_CO_el.dta, replace
+* nohospchars: the hub elevations are the test's, not the hospital file's
+hubdist using od_CO.dta, nozips hubs(hubs_CO_el.dta) anyhosp(any_CO.dta) nohospchars ///
+    beyond(line) coords(coords_elev.dta) saving(t17.dta, replace)
+confirm variable elev_ft hub_elev_ft hub_elev_src any_elev_ft any_elev_src
+assert elev_ft == mod(ozcta, 9973)                          // origin: ZCTA centroid
+preserve
+    use hubs_CO_el.dta, clear
+    keep ccn elev_ft
+    rename (ccn elev_ft) (hub_id _own)
+    tempfile own
+    save `own'
+restore
+merge m:1 hub_id using `own', keep(master match) nogen
+assert hub_elev_ft == _own & hub_elev_src == 1 if !missing(_own)                 // hub: own location
+assert hub_elev_ft == mod(hub_zcta, 9973) & hub_elev_src == 2 if missing(_own) & !missing(hub_zcta)
+assert missing(hub_elev_ft) if missing(hub_zcta)
+* a hub that is also the nearest facility of any kind keeps its own elevation there
+assert any_elev_ft == _own if any_id == hub_id & !missing(_own)
+drop _own
+keep ozcta hub_dist                                          // distances unchanged
+rename hub_dist e_dist
+merge 1:1 ozcta using test_small.dta, assert(match) keepusing(hub_dist) nogen
+assert reldif(e_dist, hub_dist) < 1e-9
+* by ZIP: an elevation already in the ZIP file is kept; without one, the matrix ZCTA's
+use zips_CO.dta, clear
+gen long elev_ft = -1
+save zips_CO_e.dta, replace
+hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars zips(zips_CO_e.dta) coords(coords_elev.dta)
+assert elev_ft == -1
+hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars zips(zips_CO.dta) coords(coords_elev.dta)
+assert elev_ft == mod(ozcta, 9973) if !missing(ozcta)
+* no elevation anywhere: none returned
+hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars coords(zcta_coords.dta)
+capture confirm variable hub_elev_ft
+assert _rc
+di as res "check 17 passed: patient elevation at the ZIP centroid, hub elevation at its location"
+
+* ---- check 18: ACS covariates and elevations in the installed data (needs hubdist_setup, data-v2)
+capture _hubdist_datadir
+local dd18 `"`r(dir)'"'
+capture quietly describe acs_pov elev_ft using `"`dd18'/area_zip.dta"'
+if !_rc {
+    use `"`dd18'/area_zip.dta"', clear
+    keep if st == "CO"
+    save zips_CO_acs.dta, replace
+    hubdist using od_CO.dta, hubs(hubs_CO.dta) zips(zips_CO_acs.dta) coords(zcta_coords.dta)
+    confirm variable acs_inc acs_pov acs_lths acs_ba acs_unins elev_ft
+    summarize acs_inc acs_pov acs_lths acs_ba acs_unins elev_ft
+    quietly summarize elev_ft, detail
+    assert inrange(r(p50), 4000, 9000)                 // Colorado ZIPs sit high
+    * hospital hubs: elevation at the hospital's own location, from the hospital file
+    capture quietly describe elev_ft using `"`dd18'/hospitals_aha2023.dta"'
+    if !_rc {
+        confirm variable hub_elev_ft hub_elev_src
+        tab hub_elev_src, missing
+        quietly count if hub_elev_src == 2
+        assert r(N) == 0                               // every Colorado hub has its own
+    }
+    di as res "check 18 passed: ACS covariates and elevations from the installed data"
+}
+else di as txt "check 18 skipped: the installed area file has no ACS covariates (hubdist_setup, replace)"
 
 di as res _n "All checks passed."
