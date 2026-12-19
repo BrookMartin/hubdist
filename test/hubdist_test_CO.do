@@ -319,7 +319,21 @@ save hubs_CO_el.dta, replace
 hubdist using od_CO.dta, nozips hubs(hubs_CO_el.dta) anyhosp(any_CO.dta) nohospchars ///
     beyond(line) coords(coords_elev.dta) saving(t17.dta, replace)
 confirm variable elev_ft hub_elev_ft hub_elev_src any_elev_ft any_elev_src
-assert elev_ft == mod(ozcta, 9973)                          // origin: ZCTA centroid
+* origin: its ZCTA centroid's elevation; missing only where coords() lacks the ZCTA
+* (a few matrix ZCTAs are not in the current ZCTA list, as in check 3)
+preserve
+    use zcta coords_elev.dta, clear
+    rename zcta ozcta
+    gen byte _inco = 1
+    tempfile inco
+    save `inco'
+restore
+merge m:1 ozcta using `inco', keep(master match) keepusing(_inco) nogen
+count if missing(_inco)
+di as txt "origins whose ZCTA has no coordinates (elevation left missing): " r(N)
+assert elev_ft == mod(ozcta, 9973) if _inco == 1
+assert missing(elev_ft) if missing(_inco)
+drop _inco
 preserve
     use hubs_CO_el.dta, clear
     keep ccn elev_ft
@@ -329,7 +343,8 @@ preserve
 restore
 merge m:1 hub_id using `own', keep(master match) nogen
 assert hub_elev_ft == _own & hub_elev_src == 1 if !missing(_own)                 // hub: own location
-assert hub_elev_ft == mod(hub_zcta, 9973) & hub_elev_src == 2 if missing(_own) & !missing(hub_zcta)
+assert hub_elev_ft == mod(hub_zcta, 9973) & hub_elev_src == 2 if missing(_own) & !missing(hub_zcta, hub_elev_ft)
+assert missing(hub_elev_src) if missing(hub_elev_ft)
 assert missing(hub_elev_ft) if missing(hub_zcta)
 * a hub that is also the nearest facility of any kind keeps its own elevation there
 assert any_elev_ft == _own if any_id == hub_id & !missing(_own)
@@ -345,7 +360,9 @@ save zips_CO_e.dta, replace
 hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars zips(zips_CO_e.dta) coords(coords_elev.dta)
 assert elev_ft == -1
 hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars zips(zips_CO.dta) coords(coords_elev.dta)
-assert elev_ft == mod(ozcta, 9973) if !missing(ozcta)
+assert elev_ft == mod(ozcta, 9973) if !missing(elev_ft)
+merge m:1 ozcta using `inco', keep(master match) keepusing(_inco) nogen
+assert !missing(elev_ft) if _inco == 1
 * no elevation anywhere: none returned
 hubdist using od_CO.dta, nozips hubs(hubs_CO.dta) nohospchars coords(zcta_coords.dta)
 capture confirm variable hub_elev_ft
