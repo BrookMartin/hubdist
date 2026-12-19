@@ -1,6 +1,6 @@
 *==============================================================================
 * area_zip_prep.do
-* Version: 5 Dec 2026
+* Version: 19 Dec 2026
 * Part of hubdist: https://github.com/BrookMartin/hubdist
 * Data sources, licences and the order to run the prep programs: see the README there.
 * One area file by 5-digit ZIP code, for the IV models and for the case-mix
@@ -9,6 +9,9 @@
 *   ADI       : ZIP-level ADI from adi_zip_prep.do
 *   SDI       : Social Deprivation Index by ZCTA (Robert Graham Center), optional
 *   division  : census division, from the ZIP's state
+*   ACS       : median household income, % poverty, % without a high school diploma,
+*               % bachelor's or higher, % uninsured (ACS 2020-2024 by ZCTA), optional
+*   elevation : ground elevation at the ZCTA centroid (feet), optional
 * The output is joined to patient records by 5-digit ZIP, e.g. after upload to a
 * secure data enclave.
 *
@@ -16,6 +19,7 @@
 *          adi_zip.dta (from adi_zip_prep.do)
 *          uszips.csv (SimpleMaps; ZIP -> ZCTA for the SDI)
 *          SDI ZCTA file (optional)
+*          acs_zcta.dta, elev_zcta.dta (optional; from acs_zcta_prep.do, elev_zcta_prep.do)
 * Output : area_zip.dta  (also the ZIP-to-ZCTA crosswalk for hubdist, variable zcta)
 *==============================================================================
 version 16
@@ -32,6 +36,8 @@ global ZIPFILE  "$DATA/raw/uszips.csv"
 global SDIFILE  "$DATA/raw/xl_sdi_zcta_2022.csv"   // Social Deprivation Index, ZCTA level (2022 = ACS 2018-2022)
 global SDIZCTA  "zcta5_fips"  // its ZCTA variable (check the file's header)
 global SDISCORE "sdi_score"   // its 1-100 score variable
+global ACSFILE  "$DATA/derived/acs_zcta.dta"   // optional: from acs_zcta_prep.do ("" to leave out)
+global ELEVFILE "$DATA/derived/elev_zcta.dta"  // optional: from elev_zcta_prep.do ("" to leave out)
 global AREAOUT  "$DATA/derived/area_zip.dta"
 
 * ---- RUCA -------------------------------------------------------------------------------
@@ -124,6 +130,30 @@ if "$SDIFILE" != "" {
     di as txt "ZIP codes without an SDI: " r(N)
     tabstat sdi, by(ruca4) statistics(n mean p50)
     correlate adi_zip sdi
+}
+
+* ---- ACS socioeconomic covariates and elevation (optional), by the ZIP's ZCTA ---------------
+*      income, poverty, education, uninsured: acs_zcta_prep.do; elevation: elev_zcta_prep.do
+foreach f in ACS ELEV {
+    if "${`f'FILE}" == "" continue
+    preserve
+        use "${`f'FILE}", clear
+        confirm variable zcta
+        isid zcta
+        tempfile zf
+        save `zf'
+    restore
+    merge m:1 zcta using `zf', keep(master match) nogen
+}
+if "$ACSFILE" != "" {
+    quietly count if missing(acs_pov)
+    di as txt "ZIP codes without ACS poverty: " r(N)
+    tabstat acs_inc acs_pov acs_lths acs_ba acs_unins, by(ruca4) statistics(n p50)
+}
+if "$ELEVFILE" != "" {
+    quietly count if missing(elev_ft)
+    di as txt "ZIP codes without an elevation: " r(N)
+    label variable elev_ft "Elevation at the ZIP's ZCTA centroid, feet"
 }
 
 * ---- labels, checks, save ------------------------------------------------------------------
