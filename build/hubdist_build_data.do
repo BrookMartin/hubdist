@@ -1,25 +1,29 @@
 *==============================================================================
 * hubdist_build_data.do
-* Version: 5 Dec 2026
+* Version: 19 Dec 2026
 * Part of hubdist: https://github.com/BrookMartin/hubdist
 *
 * MAINTAINER ONLY. Builds the data files that hubdist_setup downloads, ready to
-* attach to the GitHub release named in hubdist_setup (tag data-v1):
+* attach to the GitHub release named in hubdist_setup (tag data-v2):
 *
 *   hubdist_matrix_1.zip   Hu et al. (2020) drive-time matrix, 0-3 hours
 *   hubdist_matrix_2.zip   Hu et al. (2020) drive-time matrix, 3-6 hours
 *                          (each: ozcta dzcta esttime estdist; zipped, under 2 GiB)
-*   zcta_coords.dta        ZCTA centroids (SimpleMaps): zcta lat lon
+*   zcta_coords.dta        ZCTA centroids (SimpleMaps): zcta lat lon, and the
+*                          centroid's elevation elev_ft (Copernicus DEM GLO-90)
 *   area_zip.dta           one row per 5-digit ZIP: ZIP-to-ZCTA crosswalk, the
 *                          ZIP's ZCTA in the matrix (zcta_m), RUCA 2020, ADI, SDI,
+*                          ACS income, poverty, education and uninsured, elevation,
 *                          census division
 *   adi_zip.dta            ADI summarised to 5-digit ZIP
 *   hospitals_aha2023.dta  AHA FY2023 hospital file, one row per CCN, with each
-*                          hospital's ZCTA in the matrix (hzcta_m)
+*                          hospital's ZCTA in the matrix (hzcta_m) and the
+*                          elevation at its location (elev_ft)
 *   hubdist_raw.zip        the source files, for users who want to rebuild
 *
-* Run the three prep programs first (aha_hospital_prep, adi_zip_prep, then
-* area_zip_prep): this program reads their outputs from $DATA/derived.
+* Run the prep programs first (aha_hospital_prep, adi_zip_prep, acs_zcta_prep,
+* elev_zcta_prep, then area_zip_prep): this program reads their outputs from
+* $DATA/derived.
 *==============================================================================
 version 16
 clear all
@@ -31,8 +35,10 @@ global DATA    "C:\Users\Brook\Desktop\GitHub\hubdist_public"                   
 global OD1     "$DATA/raw/NA_OD_0-3hours.csv"              // Hu et al. Level 1 file
 global OD2     "$DATA/raw/NA_OD_3-6hours.csv"              // Hu et al. Level 2 file
 global ZIPFILE "$DATA/raw/uszips.csv"
-global RAWFILES `" "AHA_2023.csv" "uszips.csv" "RUCA-codes-2020-zipcode.csv" "adi2024.dta" "xl_sdi_zcta_2022.csv" "ZIP-TRACT_122023.xlsx" "'
+global RAWFILES `" "AHA_2023.csv" "uszips.csv" "RUCA-codes-2020-zipcode.csv" "adi2024.dta" "xl_sdi_zcta_2022.csv" "ZIP-TRACT_122023.xlsx" "acs5_2024_detailed.json" "acs5_2024_subject.json" "'
 global OUT     "$DATA/release"                             // release assets are written here
+global ELEVFILE "$DATA/derived/elev_zcta.dta"               // from elev_zcta_prep.do ("" to leave out)
+global ELEVHOSP "$DATA/derived/elev_hosp.dta"               // from elev_zcta_prep.do ("" to leave out)
 global MAXSNAP 10                                          // miles, ZIP ZCTA to nearest matrix ZCTA
 
 capture mkdir "$OUT"
@@ -90,9 +96,18 @@ label variable zcta "ZCTA"
 label variable lat  "Latitude (decimal degrees)"
 label variable lon  "Longitude (decimal degrees)"
 label data "ZCTA centroids. Source: SimpleMaps US ZIP Codes Database, https://simplemaps.com/data/us-zips"
+if "$ELEVFILE" != "" {
+    merge 1:1 zcta using "$ELEVFILE", keep(master match) keepusing(elev_ft) nogen
+    label variable elev_ft "Elevation at the ZCTA centroid, feet (Copernicus DEM GLO-90)"
+    count if missing(elev_ft)
+    di as txt "ZCTA centroids without an elevation: " r(N)
+    label data "ZCTA centroids (SimpleMaps) and their elevation (Copernicus DEM GLO-90, via Open-Meteo)"
+    notes: Elevation: Copernicus DEM GLO-90, produced using Copernicus WorldDEM-90 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. Retrieved through the Open-Meteo Elevation API (https://open-meteo.com), CC BY 4.0.
+}
 compress
 save "$OUT/zcta_coords.dta", replace
 tempfile co
+keep zcta lat lon
 rename (zcta lat lon) (_z _lat _lon)
 save `co'
 
@@ -164,11 +179,13 @@ drop _z _in _mz _mi
 format zcta zcta_m %05.0f
 order zip5 zcta zcta_m zcta_m_src zcta_m_mi
 tab zcta_m_src
-label data "hubdist area file by 5-digit ZIP: SimpleMaps, USDA ERS RUCA 2020, Neighborhood Atlas ADI 2024, Robert Graham Center SDI 2022"
+label data "hubdist area file by 5-digit ZIP: SimpleMaps, USDA ERS RUCA 2020, Neighborhood Atlas ADI 2024, Robert Graham Center SDI 2022, ACS 2020-2024, Copernicus DEM"
 notes: ZIP-to-ZCTA: SimpleMaps US ZIP Codes Database, https://simplemaps.com/data/us-zips
 notes: RUCA: USDA ERS, 2020 Rural-Urban Commuting Area Codes (ZIP), https://www.ers.usda.gov/data-products/rural-urban-commuting-area-codes
 notes: ADI: University of Wisconsin School of Medicine and Public Health. 2024 Area Deprivation Index. https://www.neighborhoodatlas.medicine.wisc.edu/ ; Kind AJH, Buckingham W. N Engl J Med 2018;378:2456-2458. Redistributed with permission.
 notes: SDI: Robert Graham Center, Social Deprivation Index 2022 (ZCTA), https://www.graham-center.org/maps-data-tools/social-deprivation-index
+notes: ACS (acs_*): U.S. Census Bureau, American Community Survey 5-year estimates 2020-2024, ZCTA level, Census Data API (tables B01003, B19013, S1501, S1701, S2701)
+notes: Elevation (elev_ft): Copernicus DEM GLO-90 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; via the Open-Meteo Elevation API (https://open-meteo.com), CC BY 4.0
 compress
 isid zip5
 save "$OUT/area_zip.dta", replace
@@ -212,6 +229,14 @@ label variable snap_mi   "Miles from hospital to the matrix ZCTA it was moved to
 drop _z _in _mz
 format hzcta hzcta_m %05.0f
 tab hzcta_src
+if "$ELEVHOSP" != "" {
+    capture drop elev_ft
+    merge 1:1 ccn using "$ELEVHOSP", keep(master match) keepusing(elev_ft) nogen
+    label variable elev_ft "Elevation at the hospital's location, feet (Copernicus DEM GLO-90)"
+    count if missing(elev_ft)
+    di as txt "hospitals without an elevation: " r(N)
+    notes: Elevation (elev_ft): Copernicus DEM GLO-90 (c) DLR e.V. 2010-2014 and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; via the Open-Meteo Elevation API (https://open-meteo.com), CC BY 4.0
+}
 label data "AHA Annual Survey Database FY2023, by CCN (hubdist). Redistributed with permission of the AHA."
 notes: American Hospital Association. AHA Annual Survey Database, Fiscal Year 2023. https://www.ahadata.com/aha-annual-survey-database . Redistributed with permission.
 compress
@@ -230,7 +255,7 @@ zipfile $RAWFILES, saving("$OUT/hubdist_raw.zip", replace)
 quietly cd `"`home'"'
 
 * ---- 7. what to upload -------------------------------------------------------------------------
-di as res _n "Attach these files to the GitHub release (tag data-v1):"
+di as res _n "Attach these files to the GitHub release (tag data-v2):"
 foreach f in hubdist_matrix_1.zip hubdist_matrix_2.zip zcta_coords.dta area_zip.dta adi_zip.dta hospitals_aha2023.dta hubdist_raw.zip {
     checksum "$OUT/`f'"
     di as txt %-24s "`f'" %16.0fc r(filelen) " bytes"
